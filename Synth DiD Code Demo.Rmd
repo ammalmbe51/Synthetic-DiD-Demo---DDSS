@@ -1,0 +1,95 @@
+---
+title: "Princeton DDSS SynthDiD Walkthrough"
+output: html_document
+date: "2026-02-03"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Preliminaries:
+
+```{r}
+#devtools::install_github("synth-inference/synthdid")
+
+library(dplyr)
+library(synthdid)
+
+did_data <- read.csv("did.csv")
+```
+
+Define units for treatment group and create new dataframe with only relevant variables (state, year, dependent variable, treatment treatment status)
+
+```{r}
+weightedshelby2 <- did data %>%
+dplyr::filter(!st %in% c(”CA”, ”FL”, ”MI”,”NY”,”NC”, ”SD”)) %>%
+select(state, year, democracy mcmc lib, treatedpost)
+```
+
+## Synthetic DiD
+
+Convert and rotate the ”long” panel dataframe to a wide matrix format. This structure allows for the computation of time and unit weights.
+
+```{r}
+shelby.setup <- panel.matrices(weightedshelby2)
+```
+
+The matrix rotation yields the following parameters:
+
+-   Y: Rotated (wide) matrix of observations
+
+-   N0: Total number of control units (rows 1-N0)
+
+-   T0: Total number of pre-treatment time steps (columns 1-T0)
+
+We can use these to compute the estimates for the treatment effect and standard errors, and manually compute confidence intervals.
+
+```{r}
+tau.hat <- synthdid estimate(shelby.setup$Y, shelby.setup$N0,
+shelby.setup$T0)
+
+#synthdid: 0.165 +- 0.173.
+#Effective N0/N0 = 32.6/35~0.9. 
+#Effective T0/T0 = 1.2/13~0.1. N1,T1 = 9,6
+
+se <- 0.173
+sprintf(’95%% CI (%1.2f, %1.2f)’, tau.hat − 1.96 ∗ se, tau.hat + 1.96 ∗ se)
+```
+
+## Unit Weight Plot
+
+We can plot the size and distribution of synthetic control weights for the top ten most heavily-weighted control units.
+
+**Plot Interpretation:**
+
+-   The size of the black dot for each control unit corresponds to the amount of weight assigned to that unit.
+
+-   The horizontal black line represents the treatment estimate (95% CIs denoted by gray lines), which is a weighted average of all weights assigned to every control unit.
+
+-   The vertical position of each dot corresponds to the effect size if only considering weight assigned to that particular control unit (rather than the total set of weights).
+
+```{r unit-plot}
+fullunitplot <- synthdid_units_plot(tau.hat2, units = rownames(top.controls)) + labs(x = "State", y = "Change in Weighted SDI Estimates") +
+  theme(legend.background=element_blank(), strip.background=element_blank(), axis.text = element_text(size = 12, face= "bold"))
+fullunitplot
+```
+
+## Synthetic DiD Parallel Trends Plot
+
+We can also use the treatment estimate to visualize reweighted parallel trends with distribution of time weights:
+
+**Plot Interpretation:**
+
+-   **Black arrow:** Magnitude and direction of the treatment effect (95% confidence interval in faint gray)
+
+-   **Blue parallelogram** **segment:** Estimated change from the weighted pre-treatment average to the post-treatment average among the treatment group
+
+-   **Red parallelogram** **segment:** Estimated change from the weighted pre-treatment average to the post-treatment average among the control group
+
+-   **Pink triangles:** Distribution of time weights among pre-treatment periods.
+
+```{r PTs-plot}
+plot(tau.hat2, overlay=0.5, se.method = 'bootstrap', control.name='Uncovered States', treated.name='Fully Covered States') +
+labs(x = "Year", y = "Average SDI Estimates") 
+```
